@@ -1,5 +1,8 @@
 plugins {
     kotlin("jvm") version "2.4.0"
+    kotlin("plugin.spring") version "2.4.0"
+    id("org.springframework.boot") version "4.2.1"
+    id("io.spring.dependency-management") version "1.1.7"
 }
 
 group = "org.example"
@@ -10,13 +13,14 @@ repositories {
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
+    implementation("org.springframework.boot:spring-boot-starter-web")
+    testImplementation("org.springframework.boot:spring-boot-starter-test")
 }
 
 kotlin {
-    jvmToolchain(26)
+    jvmToolchain(25)
 }
 
-tasks.test {
+tasks.withType<Test> {
     useJUnitPlatform()
 }
