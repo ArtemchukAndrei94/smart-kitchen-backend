@@ -1,0 +1,162 @@
+package org.example.fridge.service
+
+import org.example.fridge.dto.IngredientView
+import org.example.fridge.dto.MissingItem
+import org.example.fridge.dto.RecipeSummary
+import org.example.fridge.dto.RecipeView
+import org.example.fridge.dto.ShoppingListItem
+import org.example.fridge.dto.ShoppingListResponse
+import org.example.fridge.model.Dimension
+import org.example.fridge.model.Recipe
+import org.example.fridge.model.RecipeIngredient
+import org.example.fridge.model.canonicalQuantity
+import org.example.fridge.repository.ProductRepository
+import org.example.fridge.repository.RecipeRepository
+import org.springframework.stereotype.Service
+import java.util.Locale
+
+@Service
+class RecipeService(
+    private val recipeRepository: RecipeRepository,
+    private val productRepository: ProductRepository,
+) {
+
+    fun listRecipes(): List<RecipeView> {
+        val stock = stockByKey()
+        return recipeRepository.findAll().map { toView(it, stock) }
+    }
+
+    fun getRecipe(id: Long): RecipeView {
+        val recipe = recipeRepository.findById(id)
+            ?: throw NotFoundException("Рецепт с id=$id не найден")
+        return toView(recipe, stockByKey())
+    }
+
+    /**
+     * Список покупок для выбранных рецептов: суммирует потребность в продуктах
+     * и вычитает то, что уже есть в холодильнике (остаток учитывается один раз).
+     */
+    fun getShoppingList(recipeIds: List<Long>): ShoppingListResponse {
+        val recipes = recipeIds.distinct().map { id ->
+            recipeRepository.findById(id)
+                ?: throw NotFoundException("Рецепт с id=$id не найден")
+        }
+        val stock = stockByKey()
+
+        val aggregated = linkedMapOf<StockKey, AggregatedRequirement>()
+        for (recipe in recipes) {
+            for ((key, requirement) in requirementsOf(recipe)) {
+                val existing = aggregated[key]
+                if (existing == null) {
+                    aggregated[key] = AggregatedRequirement(
+                        displayName = requirement.displayName,
+                        requiredBase = requirement.requiredBase,
+                        recipeTitles = mutableListOf(recipe.title),
+                    )
+                } else {
+                    existing.requiredBase += requirement.requiredBase
+                    if (recipe.title !in existing.recipeTitles) {
+                        existing.recipeTitles += recipe.title
+                    }
+                }
+            }
+        }
+
+        val items = aggregated.mapNotNull { (key, requirement) ->
+            val deficit = requirement.requiredBase - (stock[key] ?: 0.0)
+            if (deficit <= EPSILON) return@mapNotNull null
+            val toBuy = canonicalQuantity(deficit, key.dimension)
+            ShoppingListItem(
+                name = requirement.displayName,
+                quantity = toBuy.value,
+                unit = toBuy.unit,
+                requiredBy = requirement.recipeTitles.toList(),
+            )
+        }
+
+        val summaries = recipes.map { recipe ->
+            val view = toView(recipe, stock)
+            RecipeSummary(recipe.id, recipe.title, view.canCook, view.missing.size)
+        }
+
+        return ShoppingListResponse(items = items, recipes = summaries)
+    }
+
+    private fun toView(recipe: Recipe, stock: Map<StockKey, Double>): RecipeView {
+        val requirements = requirementsOf(recipe)
+        val coveredKeys = requirements
+            .filter { (key, requirement) -> (stock[key] ?: 0.0) >= requirement.requiredBase - EPSILON }
+            .keys
+
+        val ingredients = recipe.ingredients.map { ingredient ->
+            IngredientView(
+                name = ingredient.name,
+                quantity = ingredient.quantity,
+                unit = ingredient.unit,
+                covered = keyOf(ingredient) in coveredKeys,
+            )
+        }
+
+        val missing = requirements.mapNotNull { (key, requirement) ->
+            val deficit = requirement.requiredBase - (stock[key] ?: 0.0)
+            if (deficit <= EPSILON) return@mapNotNull null
+            val quantity = canonicalQuantity(deficit, key.dimension)
+            MissingItem(name = requirement.displayName, quantity = quantity.value, unit = quantity.unit)
+        }
+
+        return RecipeView(
+            id = recipe.id,
+            title = recipe.title,
+            description = recipe.description,
+            cookingTimeMinutes = recipe.cookingTimeMinutes,
+            ingredients = ingredients,
+            steps = recipe.steps,
+            canCook = missing.isEmpty(),
+            missing = missing,
+        )
+    }
+
+    /** Складывает потребность рецепта в разрезе (название, размерность) в базовых единицах. */
+    private fun requirementsOf(recipe: Recipe): Map<StockKey, AggregatedRequirement> {
+        val result = linkedMapOf<StockKey, AggregatedRequirement>()
+        for (ingredient in recipe.ingredients) {
+            val key = keyOf(ingredient)
+            val base = ingredient.quantity * ingredient.unit.factor
+            val existing = result[key]
+            if (existing == null) {
+                result[key] = AggregatedRequirement(
+                    displayName = ingredient.name.trim(),
+                    requiredBase = base,
+                    recipeTitles = mutableListOf(),
+                )
+            } else {
+                existing.requiredBase += base
+            }
+        }
+        return result
+    }
+
+    private fun stockByKey(): Map<StockKey, Double> =
+        productRepository.findAll()
+            .groupBy { StockKey(normalizeName(it.name), it.unit.dimension) }
+            .mapValues { (_, products) -> products.sumOf { it.quantity * it.unit.factor } }
+
+    private fun keyOf(ingredient: RecipeIngredient): StockKey =
+        StockKey(normalizeName(ingredient.name), ingredient.unit.dimension)
+
+    private data class StockKey(val normalizedName: String, val dimension: Dimension)
+
+    private data class AggregatedRequirement(
+        val displayName: String,
+        var requiredBase: Double,
+        val recipeTitles: MutableList<String>,
+    )
+
+    companion object {
+        private const val EPSILON = 1e-6
+        private val WHITESPACE = Regex("\\s+")
+
+        fun normalizeName(name: String): String =
+            name.trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(WHITESPACE, " ")
+    }
+}

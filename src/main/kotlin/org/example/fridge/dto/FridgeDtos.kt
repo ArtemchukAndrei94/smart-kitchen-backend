@@ -1,0 +1,69 @@
+package org.example.fridge.dto
+
+import org.example.fridge.model.Unit
+
+/**
+ * Тело запроса на создание/изменение продукта в холодильнике.
+ * Обычный класс с изменяемыми полями и конструктором без аргументов,
+ * чтобы Jackson мог десериализовать его без Kotlin-модуля.
+ */
+class ProductRequest {
+    var name: String = ""
+    var quantity: Double = 0.0
+    var unit: Unit? = null
+}
+
+class ShoppingListRequest {
+    var recipeIds: List<Long> = emptyList()
+}
+
+data class IngredientView(
+    val name: String,
+    val quantity: Double,
+    val unit: Unit,
+    val covered: Boolean,
+)
+
+data class MissingItem(
+    val name: String,
+    val quantity: Double,
+    val unit: Unit,
+)
+
+data class RecipeView(
+    val id: Long,
+    val title: String,
+    val description: String,
+    val cookingTimeMinutes: Int,
+    val ingredients: List<IngredientView>,
+    val steps: List<String>,
+    val canCook: Boolean,
+    val missing: List<MissingItem>,
+)
+
+data class RecipeSummary(
+    val id: Long,
+    val title: String,
+    val canCook: Boolean,
+    val missingCount: Int,
+)
+
+data class ShoppingListItem(
+    val name: String,
+    val quantity: Double,
+    val unit: Unit,
+    val requiredBy: List<String>,
+)
+
+data class ShoppingListResponse(
+    val items: List<ShoppingListItem>,
+    val recipes: List<RecipeSummary>,
+)
+
+data class UnitOption(
+    val code: String,
+    val label: String,
+    val dimension: String,
+)
+
+data class ErrorResponse(val message: String)
