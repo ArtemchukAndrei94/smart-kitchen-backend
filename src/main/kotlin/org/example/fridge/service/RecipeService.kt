@@ -1,5 +1,6 @@
 package org.example.fridge.service
 
+import org.example.fridge.dto.CookedDishView
 import org.example.fridge.dto.IngredientView
 import org.example.fridge.dto.MissingItem
 import org.example.fridge.dto.RecipeRequest
@@ -11,15 +12,22 @@ import org.example.fridge.model.Dimension
 import org.example.fridge.model.Recipe
 import org.example.fridge.model.RecipeIngredient
 import org.example.fridge.model.canonicalQuantity
+import org.example.fridge.model.formatQuantity
 import org.example.fridge.model.normalizeName
+import org.example.fridge.repository.CookedDishRepository
 import org.example.fridge.repository.ProductRepository
 import org.example.fridge.repository.RecipeRepository
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 @Service
 class RecipeService(
     private val recipeRepository: RecipeRepository,
+    private val cookedDishRepository: CookedDishRepository,
     private val productRepository: ProductRepository,
+    private val productService: ProductService,
 ) {
 
     fun listRecipes(): List<RecipeView> {
@@ -77,6 +85,40 @@ class RecipeService(
         if (!recipeRepository.delete(id)) {
             throw NotFoundException("Рецепт с id=$id не найден")
         }
+    }
+
+    /**
+     * Готовим блюдо: списываем с кухни все ингредиенты по рецепту и записываем блюдо
+     * в календарь на дату [rawDate] (ГГГГ-ММ-ДД).
+     * Если продуктов не хватает, бросает [ValidationException] и ничего не меняет.
+     */
+    @Transactional
+    fun cookRecipe(id: Long, rawDate: String): CookedDishView {
+        val recipe = recipeRepository.findById(id)
+            ?: throw NotFoundException("Рецепт с id=$id не найден")
+        val cookedOn = parseCookDate(rawDate)
+
+        val stock = stockByKey()
+        val requirements = requirementsOf(recipe)
+        val missing = requirements.mapNotNull { (key, requirement) ->
+            val stockBase = stock[key] ?: 0.0
+            if (stockBase >= requirement.requiredBase - EPSILON) return@mapNotNull null
+            val deficit = canonicalQuantity(requirement.requiredBase - stockBase, key.dimension)
+            "${requirement.displayName} — ${formatQuantity(deficit.value)} ${deficit.unit.label}"
+        }
+        if (missing.isNotEmpty()) {
+            throw ValidationException(
+                "Не хватает продуктов: ${missing.joinToString(", ")}. " +
+                    "Докупите их в списке покупок и попробуйте снова.",
+            )
+        }
+
+        val dish = cookedDishRepository.create(recipe.id, recipe.title, cookedOn)
+        // Списание идёт строго по потребности рецепта в базовых единицах — с переводом единиц продуктов.
+        for ((key, requirement) in requirements) {
+            productService.consume(key.normalizedName, requirement.requiredBase, key.dimension)
+        }
+        return CookedDishView.from(dish)
     }
 
     /**
@@ -190,6 +232,16 @@ class RecipeService(
 
     private fun keyOf(ingredient: RecipeIngredient): StockKey =
         StockKey(normalizeName(ingredient.name), ingredient.unit.dimension)
+
+    private fun parseCookDate(rawDate: String): LocalDate {
+        val text = rawDate.trim()
+        if (text.isEmpty()) throw ValidationException("Укажите дату, когда приготовили блюдо")
+        return try {
+            LocalDate.parse(text)
+        } catch (_: DateTimeParseException) {
+            throw ValidationException("Дата должна быть в формате ГГГГ-ММ-ДД, например 2026-12-29")
+        }
+    }
 
     private data class StockKey(val normalizedName: String, val dimension: Dimension)
 

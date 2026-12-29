@@ -1,5 +1,7 @@
 package org.example.fridge.web
 
+import org.example.fridge.dto.CookRequest
+import org.example.fridge.dto.CookedDishView
 import org.example.fridge.dto.RecipeRequest
 import org.example.fridge.dto.RecipeView
 import org.example.fridge.service.RecipeService
@@ -33,4 +35,10 @@ class RecipeController(private val recipeService: RecipeService) {
     fun delete(@PathVariable("id") id: Long) {
         recipeService.deleteRecipe(id)
     }
+
+    /** Приготовить блюдо: списать ингредиенты с кухни и записать в календарь на дату из запроса. */
+    @PostMapping("/{id}/cook")
+    @ResponseStatus(HttpStatus.CREATED)
+    fun cook(@PathVariable("id") id: Long, @RequestBody request: CookRequest): CookedDishView =
+        recipeService.cookRecipe(id, request.date)
 }

@@ -2,12 +2,14 @@ package org.example.fridge.service
 
 import org.example.fridge.dto.ProductRequest
 import org.example.fridge.dto.PurchaseRequest
+import org.example.fridge.model.Dimension
 import org.example.fridge.model.Product
 import org.example.fridge.model.Unit
 import org.example.fridge.model.normalizeName
 import org.example.fridge.model.round2
 import org.example.fridge.repository.ProductRepository
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 @Service
 class ProductService(private val repository: ProductRepository) {
@@ -61,6 +63,40 @@ class ProductService(private val repository: ProductRepository) {
             ?: throw NotFoundException("Продукт с id=${existing.id} не найден")
     }
 
+    /**
+     * Списывает с кухни [baseQuantity] базовых единиц (граммы / миллилитры / штуки) продукта [name]
+     * размерности [dimension] — например, когда приготовили блюдо.
+     * Продукт может лежать несколькими позициями (скажем, «Молоко» 1 л и «Молоко» 500 мл):
+     * списываем по порядку, пока не хватит; опустевшие позиции удаляем.
+     * Если запаса не хватает, бросает [ValidationException] — вызывающий код должен проверять это заранее.
+     */
+    @Transactional
+    fun consume(name: String, baseQuantity: Double, dimension: Dimension) {
+        val normalizedName = normalizeName(name)
+        var remaining = baseQuantity
+        val matching = repository.findAll().filter {
+            normalizeName(it.name) == normalizedName && it.unit.dimension == dimension
+        }
+
+        for (product in matching) {
+            if (remaining <= EPSILON) break
+            val productBase = product.quantity * product.unit.factor
+            val takenBase = minOf(productBase, remaining)
+            remaining -= takenBase
+
+            val leftQuantity = round2((productBase - takenBase) / product.unit.factor)
+            if (leftQuantity <= 0.0) {
+                repository.delete(product.id)
+            } else {
+                repository.update(product.id, product.name, leftQuantity, product.unit)
+            }
+        }
+
+        if (remaining > EPSILON) {
+            throw ValidationException("На кухне недостаточно продукта «$name»")
+        }
+    }
+
     private fun validateName(raw: String): String {
         val name = raw.trim()
         if (name.isEmpty()) throw ValidationException("Название продукта не должно быть пустым")
@@ -76,4 +112,8 @@ class ProductService(private val repository: ProductRepository) {
 
     private fun validateUnit(unit: Unit?): Unit =
         unit ?: throw ValidationException("Укажите единицу измерения")
+
+    companion object {
+        private const val EPSILON = 1e-6
+    }
 }

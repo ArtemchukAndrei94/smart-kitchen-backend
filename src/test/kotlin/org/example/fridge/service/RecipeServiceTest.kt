@@ -6,10 +6,12 @@ import org.example.fridge.dto.RecipeRequest
 import org.example.fridge.model.Recipe
 import org.example.fridge.model.RecipeIngredient
 import org.example.fridge.model.Unit
+import org.example.fridge.repository.CookedDishRepository
 import org.example.fridge.repository.ProductRepository
 import org.example.fridge.repository.RecipeRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -24,7 +26,9 @@ class RecipeServiceTest {
 
     private lateinit var productRepository: ProductRepository
     private lateinit var recipeRepository: RecipeRepository
+    private lateinit var cookedDishRepository: CookedDishRepository
     private lateinit var productService: ProductService
+    private lateinit var calendarService: CalendarService
     private lateinit var service: RecipeService
 
     @BeforeEach
@@ -41,8 +45,10 @@ class RecipeServiceTest {
         val jdbcTemplate = JdbcTemplate(dataSource)
         productRepository = ProductRepository(jdbcTemplate)
         recipeRepository = RecipeRepository(jdbcTemplate)
+        cookedDishRepository = CookedDishRepository(jdbcTemplate)
         productService = ProductService(productRepository)
-        service = RecipeService(recipeRepository, productRepository)
+        calendarService = CalendarService(cookedDishRepository)
+        service = RecipeService(recipeRepository, cookedDishRepository, productRepository, productService)
     }
 
     private fun purchaseRequest(name: String, quantity: Double, unit: Unit?) = PurchaseRequest().apply {
@@ -407,6 +413,121 @@ class RecipeServiceTest {
         assertEquals(Unit.GRAM, remaining.unit)
         assertFalse(service.getRecipe(porridge.id).canCook)
         assertEquals(100.0, productRepository.findAll().single().quantity)
+    }
+
+    @Test
+    fun `cooking deducts ingredients from stock and records dish in calendar on chosen date`() {
+        productRepository.create("Яйца", 10.0, Unit.PIECE)
+        productRepository.create("Молоко", 1.0, Unit.LITER)
+        productRepository.create("Масло сливочное", 50.0, Unit.GRAM)
+        val omelette = recipe(
+            "Омлет",
+            RecipeIngredient("Яйца", 3.0, Unit.PIECE),
+            RecipeIngredient("Молоко", 500.0, Unit.MILLILITER),
+            RecipeIngredient("Масло сливочное", 20.0, Unit.GRAM),
+        )
+
+        val cooked = service.cookRecipe(omelette.id, "2026-12-28")
+
+        assertEquals(omelette.id, cooked.recipeId)
+        assertEquals("Омлет", cooked.recipeTitle)
+        assertEquals("2026-12-28", cooked.date)
+
+        val products = productRepository.findAll().associateBy { it.name }
+        assertEquals(7.0, products.getValue("Яйца").quantity)
+        assertEquals(Unit.PIECE, products.getValue("Яйца").unit)
+        // Молоко лежало в литрах — списалось 0,5 л, осталось 0,5 л; единица хранения не поменялась.
+        assertEquals(0.5, products.getValue("Молоко").quantity)
+        assertEquals(Unit.LITER, products.getValue("Молоко").unit)
+        assertEquals(30.0, products.getValue("Масло сливочное").quantity)
+
+        val december = calendarService.listMonth("2026-12")
+        assertEquals(listOf(cooked), december)
+        assertTrue(calendarService.listMonth("2026-11").isEmpty())
+    }
+
+    @Test
+    fun `cooking uses up matching products in different units and removes empty ones`() {
+        productRepository.create("Молоко", 1.0, Unit.LITER)
+        productRepository.create("Молоко", 500.0, Unit.MILLILITER)
+        productRepository.create("Сахар", 100.0, Unit.GRAM)
+        val porridge = recipe(
+            "Молочная каша",
+            RecipeIngredient("молоко", 1300.0, Unit.MILLILITER),
+            RecipeIngredient("Сахар", 20.0, Unit.GRAM),
+        )
+
+        service.cookRecipe(porridge.id, "2026-12-29")
+
+        val products = productRepository.findAll()
+        assertEquals(2, products.size)
+        // Литровая позиция закончилась и удалена, от полулитровой осталось 200 мл.
+        val milk = products.single { it.name == "Молоко" }
+        assertEquals(200.0, milk.quantity)
+        assertEquals(Unit.MILLILITER, milk.unit)
+        assertEquals(80.0, products.single { it.name == "Сахар" }.quantity)
+    }
+
+    @Test
+    fun `cooking is rejected when stock is not enough and changes nothing`() {
+        productRepository.create("Молоко", 200.0, Unit.MILLILITER)
+        val porridge = recipe(
+            "Каша",
+            RecipeIngredient("Молоко", 500.0, Unit.MILLILITER),
+            RecipeIngredient("Соль", 2.0, Unit.GRAM),
+        )
+
+        val error = assertThrows<ValidationException> { service.cookRecipe(porridge.id, "2026-12-29") }
+
+        assertTrue(error.message!!.contains("Молоко — 300 мл"), error.message)
+        assertTrue(error.message!!.contains("Соль — 2 г"), error.message)
+        val products = productRepository.findAll()
+        assertEquals(1, products.size)
+        assertEquals(200.0, products.single().quantity)
+        assertTrue(calendarService.listMonth("2026-12").isEmpty())
+    }
+
+    @Test
+    fun `cooking validates date and recipe existence`() {
+        productRepository.create("Яйца", 5.0, Unit.PIECE)
+        val omelette = recipe("Омлет", RecipeIngredient("Яйца", 2.0, Unit.PIECE))
+
+        assertThrows<NotFoundException> { service.cookRecipe(999, "2026-12-29") }
+        assertThrows<ValidationException> { service.cookRecipe(omelette.id, "") }
+        assertThrows<ValidationException> { service.cookRecipe(omelette.id, "29.12.2026") }
+        assertThrows<ValidationException> { service.cookRecipe(omelette.id, "2026-02-30") }
+        assertTrue(calendarService.listMonth("2026-12").isEmpty())
+        assertEquals(5.0, productRepository.findAll().single().quantity)
+    }
+
+    @Test
+    fun `the same dish can be cooked again only while there is enough stock`() {
+        productRepository.create("Яйца", 5.0, Unit.PIECE)
+        val omelette = recipe("Омлет", RecipeIngredient("Яйца", 3.0, Unit.PIECE))
+
+        service.cookRecipe(omelette.id, "2026-12-27")
+        val error = assertThrows<ValidationException> { service.cookRecipe(omelette.id, "2026-12-28") }
+
+        assertTrue(error.message!!.contains("Яйца — 1 шт"), error.message)
+        assertEquals(2.0, productRepository.findAll().single().quantity)
+        val december = calendarService.listMonth("2026-12")
+        assertEquals(1, december.size)
+        assertEquals("2026-12-27", december.single().date)
+        assertFalse(service.getRecipe(omelette.id).canCook)
+    }
+
+    @Test
+    fun `calendar keeps cooked dish after its recipe is deleted`() {
+        productRepository.create("Хлеб", 3.0, Unit.PIECE)
+        val toast = recipe("Тост", RecipeIngredient("Хлеб", 1.0, Unit.PIECE))
+        service.cookRecipe(toast.id, "2026-12-29")
+
+        service.deleteRecipe(toast.id)
+
+        val kept = calendarService.listMonth("2026-12").single()
+        assertEquals("Тост", kept.recipeTitle)
+        assertNull(kept.recipeId)
+        assertEquals(2.0, productRepository.findAll().single().quantity)
     }
 
     @Test

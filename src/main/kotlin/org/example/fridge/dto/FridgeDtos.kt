@@ -1,5 +1,6 @@
 package org.example.fridge.dto
 
+import org.example.fridge.model.CookedDish
 import org.example.fridge.model.Unit
 
 /**
@@ -22,6 +23,11 @@ class PurchaseRequest {
     var name: String = ""
     var quantity: Double = 0.0
     var unit: Unit? = null
+}
+
+/** Отметка «приготовили»: дата в формате ГГГГ-ММ-ДД. */
+class CookRequest {
+    var date: String = ""
 }
 
 class RecipeIngredientRequest {
@@ -86,5 +92,21 @@ data class UnitOption(
     val label: String,
     val dimension: String,
 )
+
+data class CookedDishView(
+    val id: Long,
+    val recipeId: Long?,
+    val recipeTitle: String,
+    val date: String,
+) {
+    companion object {
+        fun from(dish: CookedDish): CookedDishView = CookedDishView(
+            id = dish.id,
+            recipeId = dish.recipeId,
+            recipeTitle = dish.recipeTitle,
+            date = dish.cookedOn.toString(),
+        )
+    }
+}
 
 data class ErrorResponse(val message: String)

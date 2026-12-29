@@ -21,6 +21,12 @@ data class Quantity(val value: Double, val unit: Unit)
 
 fun round2(value: Double): Double = round(value * 100.0) / 100.0
 
+/** 1.5 -> "1,5", 200.0 -> "200" — число в русской записи для текстов сообщений. */
+fun formatQuantity(value: Double): String {
+    val rounded = round2(value)
+    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString().replace('.', ',')
+}
+
 /**
  * Округляет вверх до сотых: дефицит показывается так, чтобы купленного по списку
  * гарантированно хватило (после покупки не остаётся «хвоста» в 0,004 г).
