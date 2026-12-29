@@ -1,5 +1,6 @@
 package org.example.fridge.model
 
+import kotlin.math.ceil
 import kotlin.math.round
 
 enum class Dimension {
@@ -20,13 +21,19 @@ data class Quantity(val value: Double, val unit: Unit)
 
 fun round2(value: Double): Double = round(value * 100.0) / 100.0
 
+/**
+ * Округляет вверх до сотых: дефицит показывается так, чтобы купленного по списку
+ * гарантированно хватило (после покупки не остаётся «хвоста» в 0,004 г).
+ */
+private fun roundUp2(value: Double): Double = ceil(value * 100.0 - 1e-9) / 100.0
+
 /** Переводит количество из базовых единиц измерения в удобную для отображения единицу. */
 fun canonicalQuantity(baseValue: Double, dimension: Dimension): Quantity = when (dimension) {
-    Dimension.COUNT -> Quantity(round2(baseValue), Unit.PIECE)
+    Dimension.COUNT -> Quantity(roundUp2(baseValue), Unit.PIECE)
     Dimension.MASS ->
-        if (baseValue >= 1000.0) Quantity(round2(baseValue / 1000.0), Unit.KILOGRAM)
-        else Quantity(round2(baseValue), Unit.GRAM)
+        if (baseValue >= 1000.0) Quantity(roundUp2(baseValue / 1000.0), Unit.KILOGRAM)
+        else Quantity(roundUp2(baseValue), Unit.GRAM)
     Dimension.VOLUME ->
-        if (baseValue >= 1000.0) Quantity(round2(baseValue / 1000.0), Unit.LITER)
-        else Quantity(round2(baseValue), Unit.MILLILITER)
+        if (baseValue >= 1000.0) Quantity(roundUp2(baseValue / 1000.0), Unit.LITER)
+        else Quantity(roundUp2(baseValue), Unit.MILLILITER)
 }

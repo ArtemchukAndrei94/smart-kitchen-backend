@@ -1,5 +1,6 @@
 package org.example.fridge.service
 
+import org.example.fridge.dto.PurchaseRequest
 import org.example.fridge.dto.RecipeIngredientRequest
 import org.example.fridge.dto.RecipeRequest
 import org.example.fridge.model.Recipe
@@ -23,6 +24,7 @@ class RecipeServiceTest {
 
     private lateinit var productRepository: ProductRepository
     private lateinit var recipeRepository: RecipeRepository
+    private lateinit var productService: ProductService
     private lateinit var service: RecipeService
 
     @BeforeEach
@@ -39,7 +41,14 @@ class RecipeServiceTest {
         val jdbcTemplate = JdbcTemplate(dataSource)
         productRepository = ProductRepository(jdbcTemplate)
         recipeRepository = RecipeRepository(jdbcTemplate)
+        productService = ProductService(productRepository)
         service = RecipeService(recipeRepository, productRepository)
+    }
+
+    private fun purchaseRequest(name: String, quantity: Double, unit: Unit?) = PurchaseRequest().apply {
+        this.name = name
+        this.quantity = quantity
+        this.unit = unit
     }
 
     private fun recipe(title: String, vararg ingredients: RecipeIngredient): Recipe =
@@ -329,5 +338,54 @@ class RecipeServiceTest {
     @Test
     fun `deleting unknown recipe throws not found`() {
         assertThrows<NotFoundException> { service.deleteRecipe(999) }
+    }
+
+    @Test
+    fun `bought items from shopping list are added to stock and disappear from the list`() {
+        productRepository.create("Мука", 995.0, Unit.GRAM)
+        val pancakes = recipe(
+            "Блины",
+            RecipeIngredient("Мука", 1.0, Unit.KILOGRAM),
+            RecipeIngredient("Молоко", 500.0, Unit.MILLILITER),
+        )
+
+        val before = service.getShoppingList(listOf(pancakes.id))
+        val flour = before.items.first { it.name == "Мука" }
+        val milk = before.items.first { it.name == "Молоко" }
+        assertEquals(5.0, flour.quantity)
+        assertEquals(Unit.GRAM, flour.unit)
+        assertEquals(500.0, milk.quantity)
+        assertEquals(Unit.MILLILITER, milk.unit)
+
+        // Мука уже есть на кухне — количество прибавится к ней, молоко станет новым продуктом.
+        productService.purchase(purchaseRequest(flour.name, flour.quantity, flour.unit))
+        productService.purchase(purchaseRequest(milk.name, milk.quantity, milk.unit))
+
+        val after = service.getShoppingList(listOf(pancakes.id))
+        assertTrue(after.items.isEmpty())
+        assertTrue(after.recipes.single().canCook)
+
+        val products = productRepository.findAll()
+        assertEquals(2, products.size)
+        val flourProduct = products.single { it.name == "Мука" }
+        assertEquals(1000.0, flourProduct.quantity)
+        assertEquals(Unit.GRAM, flourProduct.unit)
+        val milkProduct = products.single { it.name == "Молоко" }
+        assertEquals(500.0, milkProduct.quantity)
+        assertEquals(Unit.MILLILITER, milkProduct.unit)
+    }
+
+    @Test
+    fun `shopping list rounds deficit up so the bought amount covers it completely`() {
+        productRepository.create("Мука", 998.99, Unit.GRAM)
+        val pancakes = recipe("Блины", RecipeIngredient("Мука", 1.0, Unit.KILOGRAM))
+
+        val flour = service.getShoppingList(listOf(pancakes.id)).items.single()
+        assertEquals(1.01, flour.quantity)
+        assertEquals(Unit.GRAM, flour.unit)
+
+        productService.purchase(purchaseRequest(flour.name, flour.quantity, flour.unit))
+
+        assertTrue(service.getShoppingList(listOf(pancakes.id)).items.isEmpty())
     }
 }

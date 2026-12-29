@@ -11,10 +11,10 @@ import org.example.fridge.model.Dimension
 import org.example.fridge.model.Recipe
 import org.example.fridge.model.RecipeIngredient
 import org.example.fridge.model.canonicalQuantity
+import org.example.fridge.model.normalizeName
 import org.example.fridge.repository.ProductRepository
 import org.example.fridge.repository.RecipeRepository
 import org.springframework.stereotype.Service
-import java.util.Locale
 
 @Service
 class RecipeService(
@@ -201,9 +201,5 @@ class RecipeService(
 
     companion object {
         private const val EPSILON = 1e-6
-        private val WHITESPACE = Regex("\\s+")
-
-        fun normalizeName(name: String): String =
-            name.trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(WHITESPACE, " ")
     }
 }

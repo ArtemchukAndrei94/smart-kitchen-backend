@@ -17,6 +17,13 @@ class ShoppingListRequest {
     var recipeIds: List<Long> = emptyList()
 }
 
+/** Отметка «куплено» для позиции списка покупок: сколько и чего добавить на кухню. */
+class PurchaseRequest {
+    var name: String = ""
+    var quantity: Double = 0.0
+    var unit: Unit? = null
+}
+
 class RecipeIngredientRequest {
     var name: String = ""
     var quantity: Double = 0.0
