@@ -10,6 +10,7 @@ $env:JAVA_HOME='C:\Users\artem\.jdks\ms-25.0.4.1'
 .\gradlew.bat bootRun
 ```
 
+- Сборка и запуск jar: `.\gradlew.bat bootJar`, затем `java -jar build\libs\smart-kitchen-backend-1.0-SNAPSHOT.jar` из корня проекта.
 - API доступно на http://localhost:8080
 - Консоль H2: http://localhost:8080/h2-console  
   JDBC URL: `jdbc:h2:file:./data/smart-kitchen`, пользователь `sa`, пароль пустой.

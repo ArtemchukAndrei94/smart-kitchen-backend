@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RestController
 class HelloController {
 
     @GetMapping("/")
-    fun home(): Map<String, String> = mapOf("message" to "Hello from gpt-backend!")
+    fun home(): Map<String, String> = mapOf("message" to "Hello from smart-kitchen-backend!")
 
     @GetMapping("/api/health")
     fun health(): Map<String, String> = mapOf("status" to "UP")
