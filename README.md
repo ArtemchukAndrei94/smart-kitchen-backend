@@ -1,6 +1,6 @@
 # Умная кухня — backend
 
-REST API приложения «Умная кухня»: что лежит в холодильнике, что можно приготовить, чего не хватает и что докупить.  
+REST API приложения «Умная кухня»: что есть на кухне, что можно приготовить, чего не хватает и что докупить.  
 Стек: **Kotlin 2.4 + Spring Boot 4.2 + Spring JDBC + H2 (файловая БД)**, Java toolchain 25.
 
 ## Запуск
@@ -21,7 +21,7 @@ $env:JAVA_HOME='C:\Users\artem\.jdks\ms-25.0.4.1'
 
 | Метод | Путь | Назначение |
 |---|---|---|
-| GET | `/api/products` | продукты в холодильнике |
+| GET | `/api/products` | продукты на кухне |
 | POST | `/api/products` | добавить продукт `{name, quantity, unit}` |
 | PUT | `/api/products/{id}` | изменить продукт |
 | DELETE | `/api/products/{id}` | удалить продукт |
@@ -37,7 +37,7 @@ $env:JAVA_HOME='C:\Users\artem\.jdks\ms-25.0.4.1'
 
 Схема создаётся при старте из `src/main/resources/schema.sql` (`CREATE TABLE IF NOT EXISTS`):
 
-- `products` — продукты холодильника;
+- `products` — продукты на кухне;
 - `recipes` — рецепты;
 - `recipe_ingredients` — ингредиенты рецепта (с порядком `position`, `ON DELETE CASCADE`);
 - `recipe_steps` — шаги приготовления (с порядком `position`, `ON DELETE CASCADE`).
