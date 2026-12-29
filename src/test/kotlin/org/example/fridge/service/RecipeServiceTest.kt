@@ -376,6 +376,40 @@ class RecipeServiceTest {
     }
 
     @Test
+    fun `buying more than the deficit adds the whole purchased amount to stock`() {
+        val porridge = recipe("Гречка", RecipeIngredient("Гречка", 150.0, Unit.GRAM))
+
+        val needed = service.getShoppingList(listOf(porridge.id)).items.single()
+        assertEquals(150.0, needed.quantity)
+        assertEquals(Unit.GRAM, needed.unit)
+
+        // В магазине гречка продаётся упаковкой 1 кг — покупаем больше, чем нужно по рецепту.
+        productService.purchase(purchaseRequest(needed.name, 1.0, Unit.KILOGRAM))
+
+        val products = productRepository.findAll()
+        assertEquals(1, products.size)
+        assertEquals("Гречка", products.single().name)
+        assertEquals(1.0, products.single().quantity)
+        assertEquals(Unit.KILOGRAM, products.single().unit)
+        assertTrue(service.getShoppingList(listOf(porridge.id)).items.isEmpty())
+        assertTrue(service.getRecipe(porridge.id).canCook)
+    }
+
+    @Test
+    fun `buying less than the deficit leaves the remainder in the shopping list`() {
+        val porridge = recipe("Гречка", RecipeIngredient("Гречка", 150.0, Unit.GRAM))
+
+        productService.purchase(purchaseRequest("Гречка", 100.0, Unit.GRAM))
+
+        val remaining = service.getShoppingList(listOf(porridge.id)).items.single()
+        assertEquals("Гречка", remaining.name)
+        assertEquals(50.0, remaining.quantity)
+        assertEquals(Unit.GRAM, remaining.unit)
+        assertFalse(service.getRecipe(porridge.id).canCook)
+        assertEquals(100.0, productRepository.findAll().single().quantity)
+    }
+
+    @Test
     fun `shopping list rounds deficit up so the bought amount covers it completely`() {
         productRepository.create("Мука", 998.99, Unit.GRAM)
         val pancakes = recipe("Блины", RecipeIngredient("Мука", 1.0, Unit.KILOGRAM))
