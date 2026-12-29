@@ -27,8 +27,8 @@ $env:JAVA_HOME='C:\Users\artem\.jdks\ms-25.0.4.1'
 
 ## Конвенции
 
-- Интерфейс, тексты ошибок и README — по-русски; формулировки «на кухне» (не «в холодильнике»).
-- Внутренние имена `fridge` (`org.example.fridge`, `FridgeTab.tsx`) не переименовывать.
+- Интерфейс, тексты ошибок и README — по-русски; формулировки «на кухне» (не «на кухне»).
+- Пакет проекта — `org.example.smartkitchen`, главный класс — `SmartKitchenApplication`, DTO — `dto/KitchenDtos.kt`; исторические имена `fridge` и `gpt-backend` не возвращать.
 - Jackson 3 без Kotlin-модуля: request-DTO — обычные классы с `var` и значениями по умолчанию, response-DTO — `data class`; enum передаются именами (`"GRAM"`), даты — строками `ГГГГ-ММ-ДД`.
 - Названия продуктов сравниваются через `normalizeName`, единицы — через `Dimension`/`factor` (базовые: шт, г, мл); округление — `round2`, дефицит вверх — `roundUp2`.
 - Ошибки: `ValidationException` → 400, `NotFoundException` → 404.

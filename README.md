@@ -47,7 +47,7 @@ $env:JAVA_HOME='C:\Users\artem\.jdks\ms-25.0.4.1'
 - `recipe_steps` — шаги приготовления (с порядком `position`, `ON DELETE CASCADE`);
 - `cooked_dishes` — календарь приготовленного: `recipe_id` (`ON DELETE SET NULL`), `recipe_title` (копия названия) и `cooked_on` (дата).
 
-Доступ к БД — через `JdbcTemplate` в репозиториях `org.example.fridge.repository`.
+Доступ к БД — через `JdbcTemplate` в репозиториях `org.example.smartkitchen.repository`.
 
 ## Покупки
 
