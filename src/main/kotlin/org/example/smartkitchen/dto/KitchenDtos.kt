@@ -1,6 +1,7 @@
 package org.example.smartkitchen.dto
 
 import org.example.smartkitchen.model.CookedDish
+import org.example.smartkitchen.model.MealType
 import org.example.smartkitchen.model.Unit
 
 /**
@@ -40,6 +41,8 @@ class RecipeRequest {
     var title: String = ""
     var description: String = ""
     var cookingTimeMinutes: Int = 0
+    /** Приём пищи: BREAKFAST, LUNCH или DINNER. */
+    var meal: MealType? = null
     var ingredients: List<RecipeIngredientRequest> = emptyList()
     var steps: List<String> = emptyList()
 }
@@ -62,6 +65,7 @@ data class RecipeView(
     val title: String,
     val description: String,
     val cookingTimeMinutes: Int,
+    val meal: MealType,
     val ingredients: List<IngredientView>,
     val steps: List<String>,
     val canCook: Boolean,

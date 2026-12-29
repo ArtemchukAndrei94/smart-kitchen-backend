@@ -3,6 +3,7 @@ package org.example.smartkitchen.service
 import org.example.smartkitchen.dto.PurchaseRequest
 import org.example.smartkitchen.dto.RecipeIngredientRequest
 import org.example.smartkitchen.dto.RecipeRequest
+import org.example.smartkitchen.model.MealType
 import org.example.smartkitchen.model.Recipe
 import org.example.smartkitchen.model.RecipeIngredient
 import org.example.smartkitchen.model.Unit
@@ -62,6 +63,7 @@ class RecipeServiceTest {
             title = title,
             description = "Тестовый рецепт",
             cookingTimeMinutes = 15,
+            meal = MealType.DINNER,
             ingredients = ingredients.toList(),
             steps = listOf("Приготовить"),
         )
@@ -271,6 +273,7 @@ class RecipeServiceTest {
             title = "  Картофельное пюре  "
             description = " Простое пюре "
             cookingTimeMinutes = 30
+            meal = MealType.DINNER
             ingredients = listOf(
                 ingredientRequest(" картофель ", 1.0, Unit.KILOGRAM),
                 ingredientRequest("Молоко", 300.0, Unit.MILLILITER),
@@ -284,6 +287,8 @@ class RecipeServiceTest {
         assertEquals("Картофельное пюре", created.title)
         assertEquals("Простое пюре", created.description)
         assertEquals(30, created.cookingTimeMinutes)
+        assertEquals(MealType.DINNER, created.meal)
+        assertEquals(MealType.DINNER, service.getRecipe(created.id).meal)
         assertEquals(listOf("Отварите картофель", "Разомните с молоком и маслом"), created.steps)
         assertFalse(created.canCook)
         assertEquals(2, created.missing.size)
@@ -303,6 +308,7 @@ class RecipeServiceTest {
         fun validRequest(block: RecipeRequest.() -> kotlin.Unit = {}): RecipeRequest = RecipeRequest().apply {
             title = "Тест"
             cookingTimeMinutes = 10
+            meal = MealType.BREAKFAST
             ingredients = listOf(ingredientRequest("Яйца", 2.0, Unit.PIECE))
             steps = listOf("Приготовить")
             block()
@@ -310,6 +316,7 @@ class RecipeServiceTest {
 
         assertThrows<ValidationException> { service.createRecipe(validRequest { title = "   " }) }
         assertThrows<ValidationException> { service.createRecipe(validRequest { cookingTimeMinutes = -1 }) }
+        assertThrows<ValidationException> { service.createRecipe(validRequest { meal = null }) }
         assertThrows<ValidationException> { service.createRecipe(validRequest { ingredients = emptyList() }) }
         assertThrows<ValidationException> {
             service.createRecipe(validRequest { ingredients = listOf(ingredientRequest(" ", 1.0, Unit.PIECE)) })
@@ -329,6 +336,7 @@ class RecipeServiceTest {
             RecipeRequest().apply {
                 title = "Тост"
                 cookingTimeMinutes = 5
+                meal = MealType.BREAKFAST
                 ingredients = listOf(ingredientRequest("Хлеб", 1.0, Unit.PIECE))
                 steps = listOf("Подсушите хлеб")
             },

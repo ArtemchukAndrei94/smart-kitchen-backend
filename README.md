@@ -28,7 +28,7 @@ $env:JAVA_HOME='C:\Users\artem\.jdks\ms-25.0.4.1'
 | DELETE | `/api/products/{id}` | удалить продукт |
 | GET | `/api/recipes` | рецепты с признаками `covered`, `canCook` и списком `missing` |
 | GET | `/api/recipes/{id}` | один рецепт |
-| POST | `/api/recipes` | создать свой рецепт `{title, description, cookingTimeMinutes, ingredients:[{name, quantity, unit}], steps:[...]}` |
+| POST | `/api/recipes` | создать свой рецепт `{title, description, cookingTimeMinutes, meal, ingredients:[{name, quantity, unit}], steps:[...]}`; `meal` — `BREAKFAST`, `LUNCH` или `DINNER` |
 | DELETE | `/api/recipes/{id}` | удалить рецепт (ингредиенты и шаги удаляются каскадно) |
 | POST | `/api/recipes/{id}/cook` | приготовить блюдо `{date:"ГГГГ-ММ-ДД"}`: списать продукты с кухни и записать блюдо в календарь |
 | GET | `/api/calendar?month=ГГГГ-ММ` | что приготовили за месяц (записи в порядке дней) |
@@ -42,7 +42,7 @@ $env:JAVA_HOME='C:\Users\artem\.jdks\ms-25.0.4.1'
 Схема создаётся при старте из `src/main/resources/schema.sql` (`CREATE TABLE IF NOT EXISTS`):
 
 - `products` — продукты на кухне;
-- `recipes` — рецепты;
+- `recipes` — рецепты; поле `meal` хранит приём пищи (`BREAKFAST` — завтрак, `LUNCH` — обед, `DINNER` — ужин);
 - `recipe_ingredients` — ингредиенты рецепта (с порядком `position`, `ON DELETE CASCADE`);
 - `recipe_steps` — шаги приготовления (с порядком `position`, `ON DELETE CASCADE`);
 - `cooked_dishes` — календарь приготовленного: `recipe_id` (`ON DELETE SET NULL`), `recipe_title` (копия названия) и `cooked_on` (дата).

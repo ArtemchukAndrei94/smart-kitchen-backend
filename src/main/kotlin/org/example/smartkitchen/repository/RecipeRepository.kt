@@ -1,5 +1,6 @@
 package org.example.smartkitchen.repository
 
+import org.example.smartkitchen.model.MealType
 import org.example.smartkitchen.model.Recipe
 import org.example.smartkitchen.model.RecipeIngredient
 import org.example.smartkitchen.model.Unit
@@ -17,6 +18,7 @@ class RecipeRepository(private val jdbcTemplate: JdbcTemplate) {
             title = rs.getString("title"),
             description = rs.getString("description"),
             cookingTimeMinutes = rs.getInt("cooking_time_minutes"),
+            meal = MealType.valueOf(rs.getString("meal")),
             ingredients = emptyList(),
             steps = emptyList(),
         )
@@ -32,13 +34,13 @@ class RecipeRepository(private val jdbcTemplate: JdbcTemplate) {
 
     fun findAll(): List<Recipe> =
         jdbcTemplate.query(
-            "SELECT id, title, description, cooking_time_minutes FROM recipes ORDER BY id",
+            "SELECT id, title, description, cooking_time_minutes, meal FROM recipes ORDER BY id",
             recipeMapper,
         ).map { withDetails(it) }
 
     fun findById(id: Long): Recipe? =
         jdbcTemplate.query(
-            "SELECT id, title, description, cooking_time_minutes FROM recipes WHERE id = ?",
+            "SELECT id, title, description, cooking_time_minutes, meal FROM recipes WHERE id = ?",
             recipeMapper,
             id,
         ).firstOrNull()?.let { withDetails(it) }
@@ -48,14 +50,16 @@ class RecipeRepository(private val jdbcTemplate: JdbcTemplate) {
         title: String,
         description: String,
         cookingTimeMinutes: Int,
+        meal: MealType,
         ingredients: List<RecipeIngredient>,
         steps: List<String>,
     ): Recipe {
         val id = jdbcTemplate.insertReturningId(
-            "INSERT INTO recipes (title, description, cooking_time_minutes) VALUES (?, ?, ?)",
+            "INSERT INTO recipes (title, description, cooking_time_minutes, meal) VALUES (?, ?, ?, ?)",
             title,
             description,
             cookingTimeMinutes,
+            meal.name,
         )
         ingredients.forEachIndexed { index, ingredient ->
             jdbcTemplate.update(
@@ -75,7 +79,7 @@ class RecipeRepository(private val jdbcTemplate: JdbcTemplate) {
                 step,
             )
         }
-        return Recipe(id, title, description, cookingTimeMinutes, ingredients, steps)
+        return Recipe(id, title, description, cookingTimeMinutes, meal, ingredients, steps)
     }
 
     /** Ингредиенты и шаги удаляются каскадно (ON DELETE CASCADE в schema.sql). */

@@ -11,6 +11,7 @@ data class Recipe(
     val title: String,
     val description: String,
     val cookingTimeMinutes: Int,
+    val meal: MealType,
     val ingredients: List<RecipeIngredient>,
     val steps: List<String>,
 )

@@ -49,6 +49,8 @@ class RecipeService(
         if (request.cookingTimeMinutes < 0) {
             throw ValidationException("Время приготовления не может быть отрицательным")
         }
+        val meal = request.meal
+            ?: throw ValidationException("Укажите приём пищи: завтрак, обед или ужин")
 
         val ingredients = request.ingredients.mapIndexed { index, item ->
             val name = item.name.trim()
@@ -75,6 +77,7 @@ class RecipeService(
             title = title,
             description = request.description.trim(),
             cookingTimeMinutes = request.cookingTimeMinutes,
+            meal = meal,
             ingredients = ingredients,
             steps = steps,
         )
@@ -198,6 +201,7 @@ class RecipeService(
             title = recipe.title,
             description = recipe.description,
             cookingTimeMinutes = recipe.cookingTimeMinutes,
+            meal = recipe.meal,
             ingredients = ingredients,
             steps = recipe.steps,
             canCook = missing.isEmpty(),
