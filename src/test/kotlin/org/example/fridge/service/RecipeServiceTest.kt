@@ -1,5 +1,7 @@
 package org.example.fridge.service
 
+import org.example.fridge.dto.RecipeIngredientRequest
+import org.example.fridge.dto.RecipeRequest
 import org.example.fridge.model.Recipe
 import org.example.fridge.model.RecipeIngredient
 import org.example.fridge.model.Unit
@@ -8,14 +10,37 @@ import org.example.fridge.repository.RecipeRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.core.io.ClassPathResource
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.DriverManagerDataSource
+import org.springframework.jdbc.datasource.init.ScriptUtils
+import java.util.UUID
 
 class RecipeServiceTest {
 
-    private val productRepository = ProductRepository()
-    private val recipeRepository = RecipeRepository()
-    private val service = RecipeService(recipeRepository, productRepository)
+    private lateinit var productRepository: ProductRepository
+    private lateinit var recipeRepository: RecipeRepository
+    private lateinit var service: RecipeService
+
+    @BeforeEach
+    fun setUp() {
+        // У каждого теста своя H2-база в памяти: она живёт только пока открыто соединение.
+        val dataSource = DriverManagerDataSource(
+            "jdbc:h2:mem:recipes-${UUID.randomUUID()};DB_CLOSE_DELAY=-1",
+            "sa",
+            "",
+        )
+        dataSource.connection.use { connection ->
+            ScriptUtils.executeSqlScript(connection, ClassPathResource("schema.sql"))
+        }
+        val jdbcTemplate = JdbcTemplate(dataSource)
+        productRepository = ProductRepository(jdbcTemplate)
+        recipeRepository = RecipeRepository(jdbcTemplate)
+        service = RecipeService(recipeRepository, productRepository)
+    }
 
     private fun recipe(title: String, vararg ingredients: RecipeIngredient): Recipe =
         recipeRepository.create(
@@ -25,6 +50,16 @@ class RecipeServiceTest {
             ingredients = ingredients.toList(),
             steps = listOf("Приготовить"),
         )
+
+    private fun ingredientRequest(
+        name: String,
+        quantity: Double,
+        unit: Unit?,
+    ): RecipeIngredientRequest = RecipeIngredientRequest().apply {
+        this.name = name
+        this.quantity = quantity
+        this.unit = unit
+    }
 
     @Test
     fun `recipe is cookable when stock covers all ingredients`() {
@@ -210,5 +245,89 @@ class RecipeServiceTest {
     @Test
     fun `unknown recipe id throws not found`() {
         assertThrows<NotFoundException> { service.getRecipe(999) }
+    }
+
+    @Test
+    fun `custom recipe can be created and is immediately checked against stock`() {
+        productRepository.create("Картофель", 1.0, Unit.KILOGRAM)
+        productRepository.create("Молоко", 200.0, Unit.MILLILITER)
+
+        val request = RecipeRequest().apply {
+            title = "  Картофельное пюре  "
+            description = " Простое пюре "
+            cookingTimeMinutes = 30
+            ingredients = listOf(
+                ingredientRequest(" картофель ", 1.0, Unit.KILOGRAM),
+                ingredientRequest("Молоко", 300.0, Unit.MILLILITER),
+                ingredientRequest("Масло сливочное", 20.0, Unit.GRAM),
+            )
+            steps = listOf("  Отварите картофель  ", "", "Разомните с молоком и маслом")
+        }
+
+        val created = service.createRecipe(request)
+
+        assertEquals("Картофельное пюре", created.title)
+        assertEquals("Простое пюре", created.description)
+        assertEquals(30, created.cookingTimeMinutes)
+        assertEquals(listOf("Отварите картофель", "Разомните с молоком и маслом"), created.steps)
+        assertFalse(created.canCook)
+        assertEquals(2, created.missing.size)
+
+        val missingByName = created.missing.associateBy { it.name }
+        assertEquals(100.0, missingByName.getValue("Молоко").quantity)
+        assertEquals(Unit.MILLILITER, missingByName.getValue("Молоко").unit)
+        assertEquals(20.0, missingByName.getValue("Масло сливочное").quantity)
+        assertEquals(Unit.GRAM, missingByName.getValue("Масло сливочное").unit)
+        assertTrue(created.ingredients.first { it.name == "картофель" }.covered)
+
+        assertTrue(service.listRecipes().any { it.id == created.id })
+    }
+
+    @Test
+    fun `custom recipe validation rejects bad input`() {
+        fun validRequest(block: RecipeRequest.() -> kotlin.Unit = {}): RecipeRequest = RecipeRequest().apply {
+            title = "Тест"
+            cookingTimeMinutes = 10
+            ingredients = listOf(ingredientRequest("Яйца", 2.0, Unit.PIECE))
+            steps = listOf("Приготовить")
+            block()
+        }
+
+        assertThrows<ValidationException> { service.createRecipe(validRequest { title = "   " }) }
+        assertThrows<ValidationException> { service.createRecipe(validRequest { cookingTimeMinutes = -1 }) }
+        assertThrows<ValidationException> { service.createRecipe(validRequest { ingredients = emptyList() }) }
+        assertThrows<ValidationException> {
+            service.createRecipe(validRequest { ingredients = listOf(ingredientRequest(" ", 1.0, Unit.PIECE)) })
+        }
+        assertThrows<ValidationException> {
+            service.createRecipe(validRequest { ingredients = listOf(ingredientRequest("Яйца", 0.0, Unit.PIECE)) })
+        }
+        assertThrows<ValidationException> {
+            service.createRecipe(validRequest { ingredients = listOf(ingredientRequest("Яйца", 2.0, null)) })
+        }
+        assertThrows<ValidationException> { service.createRecipe(validRequest { steps = listOf("  ", "") }) }
+    }
+
+    @Test
+    fun `recipe can be deleted with its ingredients and steps`() {
+        val created = service.createRecipe(
+            RecipeRequest().apply {
+                title = "Тост"
+                cookingTimeMinutes = 5
+                ingredients = listOf(ingredientRequest("Хлеб", 1.0, Unit.PIECE))
+                steps = listOf("Подсушите хлеб")
+            },
+        )
+
+        service.deleteRecipe(created.id)
+
+        assertThrows<NotFoundException> { service.getRecipe(created.id) }
+        assertTrue(service.listRecipes().none { it.id == created.id })
+        assertTrue(recipeRepository.findById(created.id) == null)
+    }
+
+    @Test
+    fun `deleting unknown recipe throws not found`() {
+        assertThrows<NotFoundException> { service.deleteRecipe(999) }
     }
 }

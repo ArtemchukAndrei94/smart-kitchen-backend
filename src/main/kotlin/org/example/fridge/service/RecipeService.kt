@@ -2,6 +2,7 @@ package org.example.fridge.service
 
 import org.example.fridge.dto.IngredientView
 import org.example.fridge.dto.MissingItem
+import org.example.fridge.dto.RecipeRequest
 import org.example.fridge.dto.RecipeSummary
 import org.example.fridge.dto.RecipeView
 import org.example.fridge.dto.ShoppingListItem
@@ -30,6 +31,52 @@ class RecipeService(
         val recipe = recipeRepository.findById(id)
             ?: throw NotFoundException("Рецепт с id=$id не найден")
         return toView(recipe, stockByKey())
+    }
+
+    fun createRecipe(request: RecipeRequest): RecipeView {
+        val title = request.title.trim()
+        if (title.isEmpty()) {
+            throw ValidationException("Название рецепта не должно быть пустым")
+        }
+        if (request.cookingTimeMinutes < 0) {
+            throw ValidationException("Время приготовления не может быть отрицательным")
+        }
+
+        val ingredients = request.ingredients.mapIndexed { index, item ->
+            val name = item.name.trim()
+            if (name.isEmpty()) {
+                throw ValidationException("Название ингредиента №${index + 1} не должно быть пустым")
+            }
+            if (item.quantity.isNaN() || item.quantity.isInfinite() || item.quantity <= 0.0) {
+                throw ValidationException("Количество ингредиента «$name» должно быть положительным числом")
+            }
+            val unit = item.unit
+                ?: throw ValidationException("Укажите единицу измерения для ингредиента «$name»")
+            RecipeIngredient(name, item.quantity, unit)
+        }
+        if (ingredients.isEmpty()) {
+            throw ValidationException("Добавьте хотя бы один ингредиент")
+        }
+
+        val steps = request.steps.map { it.trim() }.filter { it.isNotEmpty() }
+        if (steps.isEmpty()) {
+            throw ValidationException("Добавьте хотя бы один шаг приготовления")
+        }
+
+        val created = recipeRepository.create(
+            title = title,
+            description = request.description.trim(),
+            cookingTimeMinutes = request.cookingTimeMinutes,
+            ingredients = ingredients,
+            steps = steps,
+        )
+        return toView(created, stockByKey())
+    }
+
+    fun deleteRecipe(id: Long) {
+        if (!recipeRepository.delete(id)) {
+            throw NotFoundException("Рецепт с id=$id не найден")
+        }
     }
 
     /**

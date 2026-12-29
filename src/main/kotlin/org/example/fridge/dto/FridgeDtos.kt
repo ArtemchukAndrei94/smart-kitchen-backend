@@ -17,6 +17,20 @@ class ShoppingListRequest {
     var recipeIds: List<Long> = emptyList()
 }
 
+class RecipeIngredientRequest {
+    var name: String = ""
+    var quantity: Double = 0.0
+    var unit: Unit? = null
+}
+
+class RecipeRequest {
+    var title: String = ""
+    var description: String = ""
+    var cookingTimeMinutes: Int = 0
+    var ingredients: List<RecipeIngredientRequest> = emptyList()
+    var steps: List<String> = emptyList()
+}
+
 data class IngredientView(
     val name: String,
     val quantity: Double,

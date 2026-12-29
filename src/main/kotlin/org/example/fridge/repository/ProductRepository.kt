@@ -2,31 +2,50 @@ package org.example.fridge.repository
 
 import org.example.fridge.model.Product
 import org.example.fridge.model.Unit
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.RowMapper
 import org.springframework.stereotype.Repository
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
-/** Пока хранилище в памяти: данные живут до перезапуска приложения. */
 @Repository
-class ProductRepository {
+class ProductRepository(private val jdbcTemplate: JdbcTemplate) {
 
-    private val sequence = AtomicLong(0)
-    private val products = ConcurrentHashMap<Long, Product>()
+    private val rowMapper = RowMapper { rs, _ ->
+        Product(
+            id = rs.getLong("id"),
+            name = rs.getString("name"),
+            quantity = rs.getDouble("quantity"),
+            unit = Unit.valueOf(rs.getString("unit")),
+        )
+    }
 
-    fun findAll(): List<Product> = products.values.sortedBy { it.id }
+    fun findAll(): List<Product> =
+        jdbcTemplate.query("SELECT id, name, quantity, unit FROM products ORDER BY id", rowMapper)
 
-    fun findById(id: Long): Product? = products[id]
+    fun findById(id: Long): Product? =
+        jdbcTemplate.query("SELECT id, name, quantity, unit FROM products WHERE id = ?", rowMapper, id)
+            .firstOrNull()
 
     fun create(name: String, quantity: Double, unit: Unit): Product {
-        val product = Product(sequence.incrementAndGet(), name, quantity, unit)
-        products[product.id] = product
-        return product
+        val id = jdbcTemplate.insertReturningId(
+            "INSERT INTO products (name, quantity, unit) VALUES (?, ?, ?)",
+            name,
+            quantity,
+            unit.name,
+        )
+        return Product(id, name, quantity, unit)
     }
 
     fun update(id: Long, name: String, quantity: Double, unit: Unit): Product? {
-        val updated = Product(id, name, quantity, unit)
-        return if (products.replace(id, updated) != null) updated else null
+        val rowsUpdated = jdbcTemplate.update(
+            "UPDATE products SET name = ?, quantity = ?, unit = ? WHERE id = ?",
+            name,
+            quantity,
+            unit.name,
+            id,
+        )
+        return if (rowsUpdated > 0) Product(id, name, quantity, unit) else null
     }
 
-    fun delete(id: Long): Boolean = products.remove(id) != null
+    fun delete(id: Long): Boolean =
+        jdbcTemplate.update("DELETE FROM products WHERE id = ?", id) > 0
 }
